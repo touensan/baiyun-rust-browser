@@ -62,6 +62,48 @@ pub(super) fn files(v: &V) -> R<V> {
             }
             Ok(json!({"files":list}))
         }
+        "reuse" => {
+            let name = field(v, "name")?;
+            if !safe(name)
+                || name.to_ascii_lowercase().ends_with(".crdownload")
+                || v["confirmed"] != true
+            {
+                return Err("请核实已完成的下载文件并明确确认".into());
+            }
+            let mut src = ready(&dir("downloads")?.join(name))?;
+            let before = src.metadata().map_err(io)?;
+            let len = before.len();
+            if len == 0 || len > 4u64 << 30 {
+                return Err("仅支持非空且不超过 4 GiB 的文件".into());
+            }
+            let dest = dir("uploads")?;
+            if dest.join(name).exists() {
+                return Err("上传区已有同名文件".into());
+            }
+            crate::engine::space(&dest, "-Pk", len.div_ceil(1024) + 1024)?;
+            let tmp = dest.join(format!(".reuse-{}", crate::token().map_err(io)?));
+            let mut f = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&tmp)
+                .map_err(io)?;
+            let result = (|| -> R<V> {
+                let n =
+                    std::io::copy(&mut Read::by_ref(&mut src).take(len + 1), &mut f).map_err(io)?;
+                let after = src.metadata().map_err(io)?;
+                if n != len
+                    || after.len() != len
+                    || before.modified().map_err(io)? != after.modified().map_err(io)?
+                {
+                    return Err("下载文件发生变化，请重试".into());
+                }
+                fs::hard_link(&tmp, dest.join(name)).map_err(io)?;
+                Ok(json!({"name":name,"size":len,"kind":"uploads"}))
+            })();
+            let _ = fs::remove_file(tmp);
+            result
+        }
         "upload" => {
             let p = path(v)?;
             if field(v, "kind")? != "uploads" {
@@ -118,6 +160,7 @@ pub(super) struct Cast {
     pub session: String,
     script: String,
     pub paused: bool,
+    pub typing: bool,
     start: Instant,
     elapsed: Duration,
     log: File,
@@ -366,17 +409,29 @@ impl Browser {
                 let p = dir("uploads")?.join(name);
                 ready(&p)?;
                 if op == "attach" {
-                    let doc = self.call(s, "DOM.getDocument", json!({}))?;
-                    let list = self.call(
+                    let index = v["index"].as_u64().ok_or("缺少文件框序号")?;
+                    let tree = self.call(s, "Page.getFrameTree", json!({}))?;
+                    let world=self.call(s,"Page.createIsolatedWorld",json!({"frameId":tree["frameTree"]["frame"]["id"],"worldName":"BaiyunFilePicker"}))?;
+                    // Preserve top-level numbering. Only traverse frames visible under same-origin policy.
+                    let query = r#"(()=>{const docs=[document],inputs=[];for(const doc of docs){
+                      inputs.push(...doc.querySelectorAll('input[type=file]'));
+                      for(const frame of doc.querySelectorAll('iframe,frame')){
+                        const child=frame.contentDocument;if(child&&docs.length<128)docs.push(child)
+                      }
+                    }return inputs[INDEX]})()"#
+                        .replace("INDEX", &index.to_string());
+                    let found=self.call(s,"Runtime.evaluate",json!({"contextId":world["executionContextId"],"expression":query,"timeout":2000}))?;
+                    let id = found["result"]["objectId"]
+                        .as_str()
+                        .filter(|_| found["result"]["subtype"] == "node")
+                        .ok_or("未找到文件框，先检查弹窗是否打开。仅支持同源页面，序号从 0 开始")?;
+                    let sent = self.call(
                         s,
-                        "DOM.querySelectorAll",
-                        json!({"nodeId":doc["root"]["nodeId"],"selector":"input[type=file]"}),
-                    )?;
-                    let index = v["index"].as_u64().ok_or("缺少文件框序号")? as usize;
-                    let id = list["nodeIds"][index]
-                        .as_i64()
-                        .ok_or("页面没有对应的文件框，序号从 0 开始")?;
-                    self.call(s, "DOM.setFileInputFiles", json!({"nodeId":id,"files":[p]}))?;
+                        "DOM.setFileInputFiles",
+                        json!({"objectId":id,"files":[p]}),
+                    );
+                    let _ = self.call(s, "Runtime.releaseObject", json!({"objectId":id}));
+                    sent?;
                 } else {
                     let x = number(v, "x")?;
                     let y = number(v, "y")?;
@@ -394,6 +449,14 @@ impl Browser {
                 if self.width % 2 != 0 || self.height % 2 != 0 || self.mobile {
                     return Err("请先设置偶数宽高的桌面视口".into());
                 }
+                let flag = |name: &str| -> R<bool> {
+                    match v.get(name) {
+                        None => Ok(true),
+                        Some(x) => x.as_bool().ok_or_else(|| format!("{name} 需要布尔值")),
+                    }
+                };
+                let typing = flag("typing")?;
+                let guide=GUIDE.replace("/*OPTIONS*/{}", &json!({"pointer":flag("pointer")?,"ripple":flag("ripple")?,"highlight":flag("highlight")?}).to_string());
                 let prefix = format!("tutorial-{}", &crate::token().map_err(io)?[..12]);
 
                 let (tx, worker) = encoder(
@@ -408,13 +471,14 @@ impl Browser {
                 let a = self.call(
                     s,
                     "Page.addScriptToEvaluateOnNewDocument",
-                    json!({"source":GUIDE,"worldName":"BaiyunGuide","runImmediately":true}),
+                    json!({"source":guide,"worldName":"BaiyunGuide","runImmediately":true}),
                 )?;
                 let script = field(&a, "identifier")?.to_owned();
                 let mut c = Cast {
                     session: s.into(),
                     script,
                     paused: false,
+                    typing,
                     start: Instant::now(),
                     elapsed: Duration::ZERO,
                     log,

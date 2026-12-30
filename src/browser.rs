@@ -276,7 +276,7 @@ impl Browser {
         {
             *self = Self::new()
         }
-        if matches!(op, "files" | "upload" | "readFile" | "removeFile") {
+        if matches!(op, "files" | "reuse" | "upload" | "readFile" | "removeFile") {
             return studio::files(v);
         }
         if op == "stop" {
@@ -473,7 +473,7 @@ impl Browser {
                 if self
                     .pipe
                     .as_ref()
-                    .is_some_and(|p| p.cast.as_ref().is_some_and(|c| !c.paused))
+                    .is_some_and(|p| p.cast.as_ref().is_some_and(|c| !c.paused && c.typing))
                     && text.len() <= 80
                 {
                     for ch in text.chars() {

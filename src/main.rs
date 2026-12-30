@@ -91,7 +91,8 @@ fn mcp(v: &V, browser: &Mutex<Browser>) -> V {
  ("upload","Stage Base64 chunk up to 128 KiB, kind uploads, byte offset, final boolean","kind name offset data final"),
  ("readFile","Read 128 KiB chunk from isolated storage","kind name offset"),
  ("removeFile","Remove one isolated file","kind name"),
- ("attach","Send staged upload to file input by zero-based index","name index"),
+ ("reuse","Copy a verified complete download into uploads. Requires explicit confirmation; does not send it to a site.","name confirmed"),
+ ("attach","Send staged upload to file input, top document first then same-origin frames, zero-based index","name index"),
  ("drop","Drop staged upload on webpage","name x y"),
  ("downloads","Allow or deny downloads for normal tabs","enabled"),
  ("move","Move pointer","x y"),
@@ -111,7 +112,8 @@ fn mcp(v: &V, browser: &Mutex<Browser>) -> V {
         "ping" => json!({}),
         "tools/list" => json!({"tools":methods.iter().map(|(op,desc,args)|{
  let mut props=json!({});let keys:Vec<_>=args.split_whitespace().collect();
- for k in &keys{props[*k]=json!({"type":if matches!(*k,"x"|"y"|"dx"|"dy"|"ref"|"fps"|"width"|"height"|"offset"|"index"){"integer"}else if matches!(*k,"enabled"|"final"){"boolean"}else{"string"}})}
+ for k in &keys{props[*k]=json!({"type":if matches!(*k,"x"|"y"|"dx"|"dy"|"ref"|"fps"|"width"|"height"|"offset"|"index"){"integer"}else if matches!(*k,"enabled"|"final"|"confirmed"){"boolean"}else{"string"}})}
+ if *op=="record"{for k in ["pointer","ripple","highlight","typing"]{props[k]=json!({"type":"boolean","default":true})}}
  json!({"name":format!("browser_{op}"),"description":desc,"inputSchema":{"type":"object","properties":props,"required":keys,"additionalProperties":false}})
  }).collect::<Vec<_>>()}),
         "tools/call" => {

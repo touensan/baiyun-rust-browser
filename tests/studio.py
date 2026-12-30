@@ -5,7 +5,10 @@ class Page(http.server.BaseHTTPRequestHandler):
   self.send_response(200)
   self.send_header('Content-Type','text/html')
   self.end_headers()
-  self.wfile.write(b'''<title>Isolated</title><button onclick="this.textContent='clicked'">Run</button><input type=password><input type=file onchange="document.querySelector('aside').textContent='attached'"><aside></aside><a download="file.txt" href="data:text/plain,ok">Save</a><script>window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)document.querySelector('aside').textContent='dropped'}</script><style>@keyframes slide{to{transform:translateX(900px)}}strong{display:block;width:60px;background:red;animation:slide 1s infinite alternate}</style><strong>Motion</strong><p></p><script>document.querySelector('p').textContent=localStorage.visited||'first';localStorage.visited='again'</script>''')
+  if self.path=='/popup':
+   self.wfile.write(b"""<input type=file onchange="parent.document.querySelector('aside').textContent=this.files[0].name+' nested'">""")
+   return
+  self.wfile.write(b'''<title>Isolated</title><button onclick="this.textContent='clicked'">Run</button><input type=password><input type=file onchange="document.querySelector('aside').textContent='attached'"><aside></aside><a download="file.txt" href="data:text/plain,ok">Save</a><script>window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)document.querySelector('aside').textContent='dropped'}</script><style>@keyframes slide{to{transform:translateX(900px)}}strong{display:block;width:60px;background:red;animation:slide 1s infinite alternate}</style><strong>Motion</strong><p></p><script>document.querySelector('p').textContent=localStorage.visited||'first';localStorage.visited='again'</script><iframe src=/popup></iframe>''')
  def log_message(self,*args):pass
 site=http.server.HTTPServer(('127.0.0.1',9876),Page)
 threading.Thread(target=site.serve_forever,daemon=True).start()
@@ -62,7 +65,7 @@ try:
  assert tool('readFile',**f,offset=0)['data']=='YWI='
  tool('attach',name='demo.zip',index=0)
  waitfor('attached')
- tool('drop',name='demo.zip',x=140,y=180)
+ tool('drop',name='demo.zip',x=680,y=380)
  waitfor('dropped')
  tool('downloads',enabled=True)
  tool('activate',ref=next(n for n in tool('snapshot')['nodes'] if n['name']=='Save')['ref'])
@@ -71,9 +74,17 @@ try:
   time.sleep(.1)
  else:raise AssertionError('download')
  tool('downloads',enabled=False)
+ for name,confirmed in [('file.txt',False),('../file.txt',True),('file.crdownload',True)]:
+  req('/api/call',dict(op='reuse',name=name,confirmed=confirmed),400)
+ assert tool('reuse',name='file.txt',confirmed=True)['size']==2
+ req('/api/call',dict(op='reuse',name='file.txt',confirmed=True),400)
+ tool('attach',name='file.txt',index=1)
+ waitfor('file.txt nested')
+ assert tool('readFile',kind='uploads',name='file.txt',offset=0)['data']=='b2s='
+ print('PASS reuse and nested same-origin upload',flush=True)
  print('PASS PNG and file transfers',flush=True)
  for rate in [60,30]:
-  r=tool('record',fps=rate,mask='0,0,40,40')
+  r=tool('record',fps=rate,mask='0,0,40,40',pointer=rate==60,ripple=rate!=60,highlight=rate==60,typing=rate!=60)
   time.sleep(.4)
   tool('click',x=83,y=35)
   time.sleep(.55)
@@ -95,7 +106,7 @@ try:
   pixel=subprocess.check_output(['ffmpeg','-loglevel','error','-i',video+'.mp4','-frames:v','1','-vf','crop=10:10:0:0','-pix_fmt','rgb24','-f','rawvideo','-'])
   assert max(pixel)<20
   rgb=subprocess.check_output(['ffmpeg','-loglevel','error','-ss','0.9','-i',video+'.mp4','-frames:v','1','-vf','crop=30:30:68:20','-pix_fmt','rgb24','-f','rawvideo','-'])
-  assert any(b>160 and b-r>80 for r,b in zip(rgb[0::3],rgb[2::3])), 'pointer absent'
+  assert any(b>160 and b-r>80 for r,b in zip(rgb[0::3],rgb[2::3]))==(rate==60), 'pointer setting mismatch'
   print('PASS recording, pause, mask, timeline',flush=True)
  tool('removeFile',**f)
  req('/api/logout')

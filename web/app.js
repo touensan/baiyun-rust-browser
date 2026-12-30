@@ -643,7 +643,7 @@ document.addEventListener('keydown',e=>{
 });
 run(start);
 
-const recordingBadge=button(null,'',studio,'recBadge');
+const recordingBadge=button(null,'',async()=>{if(busy)return;applyState(await call('state'));studio();},'recBadge');
 recordingBadge.hidden=true;
 $('shell').append(recordingBadge);
 function studio(){
@@ -670,11 +670,18 @@ function studio(){
       if(!w.checkValidity()||!h.checkValidity()||!w.value||!h.value||+w.value>2560||+h.value>2048)throw Error('宽高须为偶数，范围 240 至 2560 × 2048');
       return {width:+w.value,height:+h.value,mobile:false};
     };
-    box.append(el('strong','网页画面 · 仅当前标签'),row,mask,
+    const opts=el('div',null,'guideOptions'),flags={};
+    for(const [key,text] of Object.entries({pointer:'鼠标轨迹',ripple:'点击光圈',highlight:'元素高亮',typing:'逐字输入'})){
+      const label=el('label'),check=el('input');check.type='checkbox';
+      flags[key]=check.checked=read('guide.'+key,true);
+      check.onchange=()=>{flags[key]=check.checked;write('guide.'+key,check.checked)};
+      label.append(check,text);opts.append(label);
+    }
+    box.append(el('strong','网页画面 · 仅当前标签'),row,opts,mask,
       el('small','按左上角 x,y,宽,高填写，多处用分号隔开。遮挡只应用到视频。'),
       button(null,'开始录制',async()=>{
         await call('viewport',size());
-        await action('record',{fps:+fps.value,mask:mask.value.trim()});
+        await action('record',{fps:+fps.value,mask:mask.value.trim(),...flags});
       },'primary'),
       button(null,'仅应用尺寸',()=>action('viewport',size()),'wide'));
   }else box.append(el('p','请先打开普通网页，再开始录制。'));
@@ -726,9 +733,13 @@ async function filesPanel(){
     const {name,kind,size,partial}=item;
     const row=el('div',null,'fileRow');
     row.append(el('strong',name),el('small',({uploads:'上传',downloads:'下载',recordings:'录制'})[kind]+' · '+(size/1048576).toFixed(2)+' MiB'+(partial?' · 下载中':'')));
+    if(kind==='downloads'&&!partial)row.append(button(null,'转为上传',async()=>{
+      if(!confirm('已核实 '+name+' 的来源和内容？确认后复制到上传区，暂不发送给网站。'))return;
+      await call('reuse',{name,confirmed:true});await filesPanel();toast('已复制到上传区');
+    }));
     if(kind==='uploads'&&active()){
       row.append(button(null,'发到网页',()=>{
-        const index=prompt('确认发送到 '+active().url.split('/').slice(0,3).join('/')+'？请填文件框序号，从 0 开始','0');
+        const index=prompt('确认发送到 '+active().url.split('/').slice(0,3).join('/')+'？请填文件框序号，先主页面再同源弹窗，从 0 开始','0');
         if(index!==null&&/^\d+$/.test(index))return action('attach',{name,index:+index});
       }));
     }
