@@ -152,6 +152,8 @@ function applyState(data) {
   data.tabs.sort((a,b)=>(positions.get(a.id)??Infinity)-(positions.get(b.id)??Infinity));
   const changed=state.active!==data.active || active()?.url!==data.tabs.find(t=>t.id===data.active)?.url;
   state=data;
+  recordingBadge.hidden=!data.recording;
+  if(data.recording)recordingBadge.textContent=(data.recording.paused?'Ⅱ 暂停':'● 录制')+' '+Math.floor(data.recording.ms/1000)+'s';
   if(changed) frame.removeAttribute('src');
   paint(active());
   $('waiting').hidden=!!frame.getAttribute('src');
@@ -393,8 +395,8 @@ function download(text,name) {
   a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
   a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
-function saveShot() {
-  const a=el('a'); a.href=frame.src; a.download='browser-'+Date.now()+'.jpg';
+async function saveShot() {
+  const a=el('a'); a.href='data:image/png;base64,'+(await call('png')).image; a.download='browser-'+Date.now()+'.png';
   a.click(); panel.close();
 }
 async function textPanel(save=false){
@@ -436,12 +438,12 @@ function menu(pageIndex=0) {
   const items=[
     [dark?'sun':'moon',dark?'日间模式':'夜间模式',()=>{const theme=dark?'light':'dark';setTheme(theme);write('theme',theme);panel.close();}],
     ['star','书签',()=>list('marks')],['history','历史',()=>list('history')],
-    ['download','保存画面',saveShot,can && frame.hasAttribute('src')],
+    ['download','文件',filesPanel],
     ['private','隐身',()=>action('incognito',{url:'about:blank'})],
     ['share',navigator.share?'分享':'复制链接',share,link],
     ['mark',saved?'移除书签':'添加书签',mark,link && !t?.private],
     [state.mobile?'monitor':'phone',state.mobile?'电脑模式':'手机模式',()=>viewport(!state.mobile),!!t],
-    ['toolbox','工具箱',()=>showPage(1)],['settings','设置',settings],
+    ['toolbox','教程录制',studio],['settings','设置',settings],
     ['find','页内查找',()=>inputPanel(true),can], ['note','保存文本',()=>textPanel(true),can],
     ['read','页面文字',()=>textPanel(),can],['copy','复制网址',()=>copy(t.url),link],
     ['keyboard','键盘输入',()=>inputPanel(),can],
@@ -496,7 +498,7 @@ async function viewport(mobile,fit=false) {
   wake();schedule();
 }
 async function resize(){
-  if($('shell').hidden || panel.open || !read('auto',true)) return;
+  if(state.recording || $('shell').hidden || panel.open || !read('auto',true)) return;
   await viewport(smallScreen.matches,true);
 }
 let resizeTimer;
@@ -640,3 +642,99 @@ document.addEventListener('keydown',e=>{
   if(!busy && (!e.repeat || ['KeyJ','KeyK'].includes(e.code))) run(fn);
 });
 run(start);
+
+const recordingBadge=button(null,'',studio,'recBadge');
+recordingBadge.hidden=true;
+$('shell').append(recordingBadge);
+function studio(){
+  openPanel('教程录制');
+  const rec=state.recording;
+  const box=el('div',null,'studio');
+  contents.append(box);
+  if(rec){
+    box.append(el('strong',(rec.paused?'已暂停':'正在录制')+' · '+state.width+' × '+state.height+' · '+rec.fps+' fps'),
+      button(null,rec.paused?'继续录制':'暂停录制',()=>action(rec.paused?'resume':'pause'),'primary'),
+      button(null,'结束并保存',async()=>{await action('stop');await filesPanel();},'wide'));
+  }else if(active()&&!active().private&&!onHome()){
+    const row=el('div',null,'sizes');
+    const input=(label,val)=>{
+      const node=el('input'); node.type='number';node.value=val;node.step=2;node.min=240;
+      node.setAttribute('aria-label',label);return node;
+    };
+    const w=input('宽度',1440),h=input('高度',1080),fps=el('select');
+    fps.setAttribute('aria-label','帧率');
+    for(const n of [60,30])fps.add(new Option(n+' fps',n));
+    row.append(w,el('span','×'),h,fps);
+    const mask=el('input');mask.placeholder='遮挡区域（可选）　如 0,0,320,80';mask.setAttribute('aria-label','遮挡区域');
+    const size=()=>{
+      if(!w.checkValidity()||!h.checkValidity()||!w.value||!h.value||+w.value>2560||+h.value>2048)throw Error('宽高须为偶数，范围 240 至 2560 × 2048');
+      return {width:+w.value,height:+h.value,mobile:false};
+    };
+    box.append(el('strong','网页画面 · 仅当前标签'),row,mask,
+      el('small','按左上角 x,y,宽,高填写，多处用分号隔开。遮挡只应用到视频。'),
+      button(null,'开始录制',async()=>{
+        await call('viewport',size());
+        await action('record',{fps:+fps.value,mask:mask.value.trim()});
+      },'primary'),
+      button(null,'仅应用尺寸',()=>action('viewport',size()),'wide'));
+  }else box.append(el('p','请先打开普通网页，再开始录制。'));
+  box.append(el('small','录制需要服务器安装 FFmpeg。密码框会尝试隐藏，请用测试账号并在发布前检查画面。'),
+    button('download','保存无损 PNG',saveShot,'wide'),button('toolbox','文件与录制结果',filesPanel,'wide'));
+}
+async function stage(file){
+  if(!file.size||file.size>4294967296) throw Error('请选择非空且不超过 4 GiB 的文件');
+  const auth=generation;
+  for(let offset=0;offset<file.size;){
+    const data=new Uint8Array(await file.slice(offset,offset+131072).arrayBuffer());
+    let binary='';
+    for(let i=0;i<data.length;i+=8192)binary+=String.fromCharCode(...data.subarray(i,i+8192));
+    if(auth!==generation)throw new DOMException('已退出','AbortError');
+    const result=await call('upload',{kind:'uploads',name:file.name,offset,data:btoa(binary),final:offset+data.length===file.size});
+    offset=result.offset;toast('传至隔离区 '+Math.floor(100*offset/file.size)+'%');
+  }
+}
+async function saveFile(item){
+  const {kind,name,size}=item;
+  if(!window.showSaveFilePicker&&size>134217728)throw Error('大文件请在支持文件保存对话框的桌面浏览器中导出');
+  const auth=generation,parts=[];
+  const writer=window.showSaveFilePicker?await (await showSaveFilePicker({suggestedName:name})).createWritable():null;
+  try{
+    for(let offset=0;offset<size;){
+      if(auth!==generation)throw new DOMException('已退出','AbortError');
+      const {data}=await call('readFile',{kind,name,offset});
+      const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+      if(!bytes.length)throw Error('源文件已变化');
+      if(writer)await writer.write(bytes);else parts.push(bytes);
+      offset+=bytes.length;
+    }
+    if(writer)await writer.close();else download(new Blob(parts),name);
+  }catch(e){if(writer)await writer.abort();throw e;}
+}
+async function filesPanel(){
+  const {files}=await call('files');
+  applyState(await call('state'));
+  openPanel('文件与录制结果');
+  const pick=el('input');pick.type='file';pick.hidden=true;
+  pick.onchange=()=>run(async()=>{if(pick.files.length){await stage(pick.files[0]);await filesPanel();}});
+  const zone=button('plus','选择或拖入文件',()=>pick.click(),'wide zone');
+  zone.ondragover=e=>e.preventDefault();
+  zone.ondrop=e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)run(async()=>{await stage(f);await filesPanel();});};
+  contents.append(pick,zone,el('p','文件先保存在服务器隔离区。确认目标网站可信后，再发送到网页。'),
+    button('download',state.downloads?'关闭网页下载':'允许普通标签下载',async()=>{await call('downloads',{enabled:!state.downloads});await filesPanel();},'wide'),
+    button('reload','刷新文件列表',filesPanel,'wide'));
+  for(const item of files){
+    const {name,kind,size,partial}=item;
+    const row=el('div',null,'fileRow');
+    row.append(el('strong',name),el('small',({uploads:'上传',downloads:'下载',recordings:'录制'})[kind]+' · '+(size/1048576).toFixed(2)+' MiB'+(partial?' · 下载中':'')));
+    if(kind==='uploads'&&active()){
+      row.append(button(null,'发到网页',()=>{
+        const index=prompt('确认发送到 '+active().url.split('/').slice(0,3).join('/')+'？请填文件框序号，从 0 开始','0');
+        if(index!==null&&/^\d+$/.test(index))return action('attach',{name,index:+index});
+      }));
+    }
+    if(!partial)row.append(button(null,'保存',()=>saveFile(item)),button(null,'移除',async()=>{
+      if(confirm('从服务器移除 '+name+'？')){await call('removeFile',{kind,name});await filesPanel();}
+    }));
+    contents.append(row);
+  }
+}

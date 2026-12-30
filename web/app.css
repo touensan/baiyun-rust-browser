@@ -145,3 +145,13 @@ kbd { font:13px/1.5 system-ui,sans-serif; padding:3px 8px; border:1px solid var(
 
 #kernel {max-width:480px; text-align:center; font-size:14px; margin:16px 4px 0; line-height:1.55}
 #kernel button {display:inline-flex;color:var(--accent);padding:0 10px}
+.studio { display:grid; gap:10px; padding:0 6px }
+.studio strong,.fileRow strong { font-size:14px; font-weight:600 }
+.sizes { display:grid; grid-template-columns:1fr auto 1fr 1.2fr; align-items:center; gap:8px }
+.studio input,.studio select { background:var(--surface); color:var(--ink); width:100%; min-width:0; border:1px solid var(--hair); border-radius:10px; padding:10px 8px; font-size:15px }
+.studio small,.fileRow small { color:var(--muted); line-height:1.55 }
+.fileRow { border-top:1px solid var(--hair); padding:12px 6px 6px; overflow-wrap:anywhere }
+.fileRow strong,.fileRow small { display:block }
+.fileRow button { color:var(--accent); font-size:14px; padding:6px 10px }
+.zone { border:1px dashed var(--accent); color:var(--accent); background:var(--surface) }
+.recBadge { position:fixed; right:14px; top:62px; min-height:30px; border-radius:20px; font-size:13px; padding:5px 12px; color:white; background:#b22339 }

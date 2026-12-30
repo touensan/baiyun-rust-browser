@@ -1,3 +1,5 @@
+#[path = "studio.rs"]
+mod studio;
 use serde_json::{json, Value as V};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::{
@@ -49,6 +51,7 @@ struct Pipe {
     read: BufReader<UnixStream>,
     seq: u64,
     dead: bool,
+    cast: Option<studio::Cast>,
 }
 impl Drop for Pipe {
     fn drop(&mut self) {
@@ -123,6 +126,7 @@ impl Pipe {
             read: BufReader::new(rx),
             seq: 0,
             dead: false,
+            cast: None,
         })
     }
     fn call(&mut self, s: &str, method: &str, params: V) -> R<V> {
@@ -151,6 +155,16 @@ impl Pipe {
                 return Err("内核无响应，请检查 Chrome 沙箱权限及运行库".into());
             }
             let reply: V = serde_json::from_slice(&buf).map_err(|_| "内核响应异常")?;
+            if reply["method"] == "Page.screencastFrame" {
+                let mut ack=json!({"id":0,"sessionId":reply["sessionId"],"method":"Page.screencastFrameAck","params":{"sessionId":reply["params"]["sessionId"]}}).to_string().into_bytes();
+                ack.push(0);
+                self.write.write_all(&ack).map_err(io)?;
+                if let Some(c) = self.cast.as_mut() {
+                    if reply["sessionId"] == c.session {
+                        c.frame(field(&reply["params"], "data")?);
+                    }
+                }
+            }
             if reply["id"] == self.seq {
                 self.dead = false;
                 if reply.get("error").is_some() {
@@ -170,6 +184,7 @@ pub struct Browser {
     height: i64,
     mobile: bool,
     last: Instant,
+    downloads: bool,
 }
 impl Browser {
     pub fn new() -> Self {
@@ -182,10 +197,24 @@ impl Browser {
             height: 800,
             mobile: false,
             last: Instant::now(),
+            downloads: false,
+        }
+    }
+    pub fn tick(&mut self) {
+        if let Some(c) = self.pipe.as_mut().and_then(|p| p.cast.as_mut()) {
+            if !c.maintenance() {
+                let _ = self.end_cast();
+                return;
+            }
+            if self.root("Browser.getVersion", json!({})).is_err() {
+                *self = Self::new();
+            }
         }
     }
     pub fn expire(&mut self, secs: u64) {
-        if self.pipe.is_some() && self.last.elapsed().as_secs() >= secs {
+        if (secs == 0 || self.pipe.as_ref().is_some_and(|p| p.cast.is_none()))
+            && self.last.elapsed().as_secs() >= secs
+        {
             *self = Self::new()
         }
     }
@@ -201,6 +230,9 @@ impl Browser {
         self.sessions
             .retain(|id, _| tabs.iter().any(|t| t["id"] == *id));
         if !tabs.iter().any(|t| t["id"] == self.active) {
+            if self.pipe.as_ref().is_some_and(|p| p.cast.is_some()) {
+                let _ = self.end_cast();
+            }
             self.active = tabs
                 .first()
                 .and_then(|x| x["id"].as_str())
@@ -244,6 +276,37 @@ impl Browser {
         {
             *self = Self::new()
         }
+        if matches!(op, "files" | "upload" | "readFile" | "removeFile") {
+            return studio::files(v);
+        }
+        if op == "stop" {
+            return self.end_cast();
+        }
+        if let Some(c) = self.pipe.as_mut().and_then(|p| p.cast.as_mut()) {
+            if matches!(
+                op,
+                "new" | "switch" | "close" | "sleep" | "viewport" | "incognito" | "record"
+            ) {
+                return Err("请先结束当前标签的录制".into());
+            }
+            if matches!(
+                op,
+                "navigate"
+                    | "back"
+                    | "forward"
+                    | "reload"
+                    | "move"
+                    | "click"
+                    | "type"
+                    | "key"
+                    | "scroll"
+                    | "activate"
+                    | "attach"
+                    | "drop"
+            ) {
+                c.event(op, v)
+            }
+        }
         if op == "retryEngine" {
             crate::engine::start();
             return Ok(crate::engine::status());
@@ -259,7 +322,7 @@ impl Browser {
                 vec![]
             };
             return Ok(
-                json!({"engine":crate::engine::status(),"tabs":tabs,"active":self.active,"width":self.width,"height":self.height,"mobile":self.mobile}),
+                json!({"recording":self.status(),"downloads":self.downloads,"engine":crate::engine::status(),"tabs":tabs,"active":self.active,"width":self.width,"height":self.height,"mobile":self.mobile}),
             );
         }
         if op == "viewport" {
@@ -331,7 +394,17 @@ impl Browser {
             return Ok(json!({}));
         }
         let s = self.session()?;
+        if matches!(op, "record" | "downloads")
+            && tabs
+                .iter()
+                .any(|t| t["id"] == self.active && t["private"] == true)
+        {
+            return Err("请在普通标签中操作".into());
+        }
         match op {
+            "record" | "pause" | "resume" | "downloads" | "attach" | "drop" | "png" => {
+                return self.studio(&s, op, v)
+            }
             "frame" => {
                 let frame = self.call(
                     &s,
@@ -379,6 +452,14 @@ impl Browser {
                     p["deltaY"] = json!(number(v, "dy")?);
                 }
                 if op == "click" {
+                    if self
+                        .pipe
+                        .as_ref()
+                        .is_some_and(|p| p.cast.as_ref().is_some_and(|c| !c.paused))
+                    {
+                        self.call(&s, "Input.dispatchMouseEvent", p.clone())?;
+                        thread::sleep(Duration::from_millis(95));
+                    }
                     p["type"] = json!("mousePressed");
                     p["button"] = json!("left");
                     p["clickCount"] = json!(1);
@@ -388,7 +469,20 @@ impl Browser {
                 self.call(&s, "Input.dispatchMouseEvent", p)?;
             }
             "type" => {
-                self.call(&s, "Input.insertText", json!({"text":field(v,"text")?}))?;
+                let text = field(v, "text")?;
+                if self
+                    .pipe
+                    .as_ref()
+                    .is_some_and(|p| p.cast.as_ref().is_some_and(|c| !c.paused))
+                    && text.len() <= 80
+                {
+                    for ch in text.chars() {
+                        self.call(&s, "Input.insertText", json!({"text":ch.to_string()}))?;
+                        thread::sleep(Duration::from_millis(32));
+                    }
+                } else {
+                    self.call(&s, "Input.insertText", json!({"text":text}))?;
+                }
             }
             "key" => {
                 let k = field(v, "key")?;

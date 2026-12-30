@@ -83,6 +83,18 @@ fn mcp(v: &V, browser: &Mutex<Browser>) -> V {
         ("reload", "Reload", ""),
         ("snapshot", "List accessible elements and numeric refs", ""),
         ("activate", "Click element by snapshot ref", "ref"),
+        ("viewport","Set desktop dimensions before capture","width height"),
+ ("png","Lossless PNG screenshot",""),
+ ("record","Record this tab at 30/60 fps. mask: x,y,w,h rectangles separated by semicolons or empty string","fps mask"),
+ ("pause","Pause recording",""),("resume","Continue recording",""),("stop","Finalize MP4 and JSONL",""),
+ ("files","List isolated uploads, downloads and recordings",""),
+ ("upload","Stage Base64 chunk up to 128 KiB, kind uploads, byte offset, final boolean","kind name offset data final"),
+ ("readFile","Read 128 KiB chunk from isolated storage","kind name offset"),
+ ("removeFile","Remove one isolated file","kind name"),
+ ("attach","Send staged upload to file input by zero-based index","name index"),
+ ("drop","Drop staged upload on webpage","name x y"),
+ ("downloads","Allow or deny downloads for normal tabs","enabled"),
+ ("move","Move pointer","x y"),
         ("frame", "Capture the active tab as JPEG", ""),
         ("text", "Read page text", ""),
         ("click", "Click in viewport", "x y"),
@@ -99,7 +111,7 @@ fn mcp(v: &V, browser: &Mutex<Browser>) -> V {
         "ping" => json!({}),
         "tools/list" => json!({"tools":methods.iter().map(|(op,desc,args)|{
  let mut props=json!({});let keys:Vec<_>=args.split_whitespace().collect();
- for k in &keys{props[*k]=json!({"type":if matches!(*k,"x"|"y"|"dx"|"dy"|"ref"){"integer"}else{"string"}})}
+ for k in &keys{props[*k]=json!({"type":if matches!(*k,"x"|"y"|"dx"|"dy"|"ref"|"fps"|"width"|"height"|"offset"|"index"){"integer"}else if matches!(*k,"enabled"|"final"){"boolean"}else{"string"}})}
  json!({"name":format!("browser_{op}"),"description":desc,"inputSchema":{"type":"object","properties":props,"required":keys,"additionalProperties":false}})
  }).collect::<Vec<_>>()}),
         "tools/call" => {
@@ -119,8 +131,8 @@ fn mcp(v: &V, browser: &Mutex<Browser>) -> V {
             }
             args["op"] = json!(op);
             match browser.lock().unwrap().run(&args) {
-                Ok(x) if op == "frame" => {
-                    json!({"content":[{"type":"image","mimeType":"image/jpeg","data":x["image"]}]})
+                Ok(x) if op == "frame" || op == "png" => {
+                    json!({"content":[{"type":"image","mimeType":if op=="png"{"image/png"}else{"image/jpeg"},"data":x["image"]}]})
                 }
                 Ok(x) => json!({"content":[{"type":"text","text":x.to_string()}]}),
                 Err(e) => json!({"isError":true,"content":[{"type":"text","text":e}]}),
@@ -283,6 +295,17 @@ fn main() {
             }
         });
     }
+    let pump = browser.clone();
+    thread::spawn(move || {
+        while !STOP.load(std::sync::atomic::Ordering::Relaxed) {
+            let active = {
+                let mut b = pump.lock().unwrap();
+                b.tick();
+                !b.status().is_null()
+            };
+            thread::sleep(Duration::from_millis(if active { 6 } else { 200 }));
+        }
+    });
     while !STOP.load(std::sync::atomic::Ordering::Relaxed) {
         thread::sleep(Duration::from_secs(1));
         if let Ok(mut b) = browser.try_lock() {

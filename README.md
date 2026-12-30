@@ -70,6 +70,23 @@ Rust 程序内嵌控制台，通过匿名管道直接连接本机 Chromium，不
 
 内核固定版本随应用维护，不会自行滚动升级。推荐及时跟进新版本，或使用由操作系统持续维护的 Chromium。外部内核及其依赖遵循各自的许可。通过 MCP 调用 browser_state，engine.state 为 ready 时即可打开网页。
 
+## 教程录制与文件传输（1.1.0）
+
+普通浏览和无损截图无需 FFmpeg。录制时才启动服务器的 `/usr/bin/ffmpeg`，要求支持 libx264。使用系统软件源安装即可。录屏不需要桌面、麦克风或显卡。
+
+1. 打开普通网页，进入 **菜单 → 教程录制**。默认 1440 × 1080，适合 4:3 横屏。可选 30 或 60 fps。宽高均为偶数，最大 2560 × 2048。想先检查布局，可点「仅应用尺寸」。同一菜单可直接保存当前视口的 PNG。
+2. 需要遮挡时填写矩形，例如 `0,0,320,80;900,40,120,40`。以网页左上角为原点，依次为 x、y、宽、高，最多 8 处。矩形固定在画面上，只覆盖视频。页面滚动或跳转后请复查位置。
+3. 点「开始录制」，通过右上角红色按钮暂停、继续或结束。录制期间保持同一标签和视口，可以跳转网页。移动、点击和短文本输入带操作引导。录制时尝试隐藏顶层网页的密码、邮箱、电话及部分令牌输入框。**无法保证遮住页面正文、IP、跨域框架或自定义控件中的敏感信息**。使用独立测试环境，操作隐私数据前暂停，离开敏感页面后再继续。
+4. 结束后进入 **菜单 → 文件**，保存同名的静音 MP4 和 JSONL 时间轴。时间轴使用去除暂停时长的毫秒时间，记录操作类型及相关坐标或元素编号，省略输入值、网址和文件名。配音、字幕与剪辑在外部处理。
+
+录制使用 Chromium 网页画面，H.264 目标码率 15 Mbps，实际码率随内容变化。静态页面、网络等待和采集不足时按时间补帧，60 fps 输出不保证每秒有 60 个不同画面。单段最多 30 分钟，录制中会检查磁盘余量。关闭控制台不会停止录制，请主动结束。长视频建议使用支持保存文件对话框的桌面浏览器，其他浏览器单次导出上限为 128 MiB。
+
+### 给网页上传文件
+
+在「文件」里选择或拖入本地文件，上传完成后点「发到网页」，核对目标站点并输入文件框序号，第一个是 0。单文件最多 4 GiB，同名文件先移除再上传。网页下载默认关闭。开启后，普通标签的下载保存在服务器，点「刷新文件列表」查看进度，用完及时关闭。要将下载内容再次上传，先保存到本地并核实来源。
+
+上传、下载和录制分别使用 DATA_DIR 下的 `uploads`、`downloads`、`recordings`。同一实例的控制端和 Agent 共享这些文件，隐身页不会清除它们。请及时移除不再需要的文件。
+
 ## 操作和权限
 
 - 底部菜单可左右滑动。Alt+L 编辑地址，Alt+T 新建标签，Alt+数字切换标签，Alt+/ 查快捷键。设备或浏览器可能占用部分快捷键。
@@ -81,7 +98,21 @@ Rust 程序内嵌控制台，通过匿名管道直接连接本机 Chromium，不
 
 在客户端添加 Streamable HTTP MCP 服务，URL 为 https://你的域名/mcp。通过客户端密钥管理设置 Authorization 请求头，值为 Bearer、一个空格和 BROWSER_TOKEN。服务使用无状态 JSON 响应，支持 initialize、tools/list 和 tools/call。管理单个共享浏览器，控制台与 Agent 操作按请求串行执行。
 
-可让 Agent 依次调用 browser_navigate、browser_snapshot、browser_activate、browser_text。点击用最近一次快照的 ref。browser_frame 返回 JPEG，browser_state 列出标签，browser_sleep 会关闭全部页面。页面变化后请重新读取快照。没有任意脚本执行工具，也不开放宿主机文件上传或下载。
+可让 Agent 依次调用 browser_navigate、browser_snapshot、browser_activate、browser_text。点击用最近一次快照的 ref。browser_frame 返回 JPEG，browser_state 列出标签，browser_sleep 会关闭全部页面。页面变化后请重新读取快照。没有任意脚本执行工具。文件工具只接受隔离目录中的单个文件名。
+
+### Agent 录制示例
+
+依次调用下列 MCP 工具。普通网页打开后再开始录制。
+
+| 工具 | 示例参数 |
+| --- | --- |
+| `browser_viewport` | `{"width":1440,"height":1080}` |
+| `browser_record` | `{"fps":60,"mask":""}` |
+| `browser_move` 或 `browser_click` | `{"x":200,"y":160}` |
+| `browser_pause`、`browser_resume`、`browser_stop` | `{}` |
+| `browser_files`、`browser_png` | `{}` |
+
+用 `browser_state` 查看 recording。用 `browser_upload` 逐片提交 kind 为 uploads、name、offset、Base64 字符串 data 和布尔值 final，每片原始数据最多 128 KiB。上传后用 `browser_attach` 指定 name 和从 0 开始的 index，或用 `browser_drop` 指定 name、x、y。用 `browser_downloads` 设置 enabled。用 `browser_readFile` 传 kind、name、offset 读取分片，按解码后长度更新偏移。用 `browser_removeFile` 传 kind、name 删除文件。
 
 ## 独立运行与开发
 
@@ -89,7 +120,7 @@ Rust 程序内嵌控制台，通过匿名管道直接连接本机 Chromium，不
 
 [本项目使用 MIT 许可证](LICENSE)。
 
-tests/smoke.py 是隔离测试，需独立动态用户、私有临时目录、仅回环网络、已安装的内核和 Python 3。参数为编译出的可执行文件路径。不要在现有用户资料目录运行测试。
+tests/smoke.py 是隔离测试，需独立动态用户、私有临时目录、仅回环网络、已安装的内核和 Python 3。参数为编译出的可执行文件路径。不要在现有用户资料目录运行测试。tests/studio.py 在同样环境下额外验证文件与录制功能，需要 FFmpeg 和 ffprobe。
 
 ## 设计参考
 

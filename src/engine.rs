@@ -66,7 +66,7 @@ fn files(e: io::Error) -> String {
         e.kind()
     )
 }
-fn space(dir: &Path, flag: &str, needed: u64) -> Result<()> {
+pub fn space(dir: &Path, flag: &str, needed: u64) -> Result<()> {
     let out = utility("df")?.arg(flag).arg(dir).output().map_err(files)?;
     let line = String::from_utf8_lossy(&out.stdout);
     let mut fields = line.lines().last().unwrap_or("").split_whitespace();
@@ -82,7 +82,9 @@ fn space(dir: &Path, flag: &str, needed: u64) -> Result<()> {
         || free.saturating_sub(needed) <= total / 10
         || (flag == "-Pk" && free.saturating_sub(needed) < 20 * 1024 * 1024)
     {
-        return Err("磁盘或 inode 余量不足。安装后需保留 20 GiB 且超过 10% 可用空间和 inode".into());
+        return Err(
+            "磁盘或 inode 余量不足。安装后需保留 20 GiB 且超过 10% 可用空间和 inode".into(),
+        );
     }
     Ok(())
 }
