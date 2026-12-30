@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>白云浏览器</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <svg aria-hidden="true" id="symbols" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="sky" x1="0" x2="0.9" y1="0" y2="1">
+        <stop stop-color="#4ee6ef"/><stop offset="0.48" stop-color="#169cff"/><stop offset="1" stop-color="#3954ed"/>
+      </linearGradient>
+      <linearGradient id="fold" x1="0" x2=".95" y1="1" y2="0">
+        <stop stop-color="#1944bf"/><stop offset="1" stop-color="#16c2ed"/>
+      </linearGradient>
+      <symbol id="cloud" viewBox="0 0 96 76">
+        <path fill="url(#sky)" d="M37 69H22C9 69 2 59 2 48s8-20 19-21C23 13 34 3 49 3c15 0 26 10 29 24 11 2 17 10 17 21 0 12-10 21-22 21H52l18-42L20 49l18 6Z"/>
+        <path fill="url(#fold)" d="M39 55 70 27 49 69H37Z"/>
+        <path fill="var(--paper)" d="m39 55 31-28-25 34-8 8z"/>
+      </symbol>
+    </defs>
+  </svg>
+  <main id="welcome">
+    <form id="login">
+      <svg class="logo" aria-hidden="true"><use href="#cloud"/></svg>
+      <h1>白云浏览器</h1>
+      <label for="password">访问密码</label>
+      <div class="field"><input type="password" id="password" autocomplete="current-password" required maxlength="512">
+        <button type="button" data-do="reveal" aria-label="显示密码" data-icon="eye"></button></div>
+      <button class="primary" type="submit">进入浏览器</button>
+      <p role="alert" id="loginError"></p>
+    </form>
+  </main>
+  <main id="shell" hidden>
+    <header>
+      <div class="desktop group">
+        <button data-do="back" aria-label="后退" data-icon="back"></button>
+        <button data-do="forward" aria-label="前进" data-icon="forward"></button>
+        <button data-do="home" aria-label="主页" data-icon="home"></button>
+      </div>
+      <form id="address" class="field">
+        <button data-do="address" type="button" aria-label="编辑网址" data-icon="search"></button>
+        <input id="url" aria-label="地址栏" placeholder="主页" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        <button data-do="reload" type="button" aria-label="刷新" data-icon="reload"></button>
+      </form>
+      <button id="context" data-do="agent" aria-label="连接 Agent" data-icon="agent"></button>
+      <div class="desktop group">
+        <button data-do="tabs" aria-label="标签页" class="count"></button>
+        <button data-do="menu" aria-label="菜单" data-icon="menu"></button>
+      </div>
+    </header>
+    <section id="home">
+      <svg class="logo" role="img" aria-label="白云浏览器"><use href="#cloud"/></svg>
+      <form id="searchbar" class="field">
+        <button type="button" data-do="engine" aria-label="切换搜索引擎" data-icon="search"></button>
+        <input id="query" aria-label="搜索或输入网址" placeholder="搜索或输入网址" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        <button type="submit" aria-label="前往" data-icon="go"></button>
+      </form>
+      <div id="kernel" role="status" hidden></div>
+      <div id="shortcuts"></div>
+    </section>
+    <section id="remote" hidden>
+      <img id="frame" alt="远程浏览器画面" tabindex="0" draggable="false">
+      <div id="waiting" role="status">正在加载网页…</div>
+    </section>
+    <nav class="mobile">
+      <button data-do="back" aria-label="后退" data-icon="back"></button>
+      <button data-do="forward" aria-label="前进" data-icon="forward"></button>
+      <button data-do="home" aria-label="主页" data-icon="home"></button>
+      <button data-do="tabs" aria-label="标签页" class="count"></button>
+      <button data-do="menu" aria-label="菜单" data-icon="menu"></button>
+    </nav>
+  </main>
+  <dialog id="panel" aria-labelledby="heading">
+    <div id="panelHead">
+      <h2 id="heading"></h2>
+      <button data-do="dismiss" aria-label="关闭" data-icon="close"></button>
+    </div>
+    <div id="contents"></div>
+  </dialog>
+  <output id="message" aria-live="polite" hidden></output>
+</body>
+</html>

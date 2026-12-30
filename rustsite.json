@@ -1,0 +1,5 @@
+{
+  "entry":"baiyun-browser","version":"1.0.0","health":"/health",
+  "app":{"schema":1,"id":"baiyun-browser","name":"白云浏览器","minManager":"3.1.0","access":"both","originEnv":"BROWSER_ORIGIN",
+    "fields":[{"env":"BROWSER_PASSWORD","type":"password","label":"控制台密码（至少 12 位）"},{"env":"BROWSER_TOKEN","type":"password","label":"独立 Agent 令牌（建议随机 32 位字母数字）"}]}
+}
