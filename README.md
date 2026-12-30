@@ -1,7 +1,5 @@
 # 白云浏览器
 
-**[夸克网盘离线下载](https://pan.quark.cn/s/73014a13de2f)**　先将[管理器 rustsite.zip](https://pan.quark.cn/s/d9a378e2fe28) 和 `baiyun-browser-linux-x86_64.zip` 下载到电脑，无需解压。在宝塔「软件商店 → 第三方应用」导入管理器，再到「Rust 站点管理 → 快捷安装」上传应用包。 文件夹内附版本和 SHA-256 校验值。
-
 [宝塔安装图解](#宝塔安装) · [下载 Linux x86_64 应用包](https://github.com/touensan/baiyun-rust-browser/releases/latest/download/baiyun-browser-linux-x86_64.zip) · [SHA-256](https://github.com/touensan/baiyun-rust-browser/releases/latest/download/baiyun-browser-linux-x86_64.zip.sha256) · [宝塔 Rust 站点管理器](https://github.com/touensan/baiyun-bt-rustsite/releases/latest)
 
 在 Linux 服务器上运行一个由人和 Agent 共同操作的浏览器。用手机或电脑打开控制台，登录网站，切换标签页。Agent 可以通过 MCP 读取同一页面的文字和无障碍元素，点击、输入、截图。需要人工操作时，先让 Agent 暂停，完成后再让它继续。
@@ -30,6 +28,8 @@ Rust 程序内嵌控制台，通过匿名管道直接连接本机 Chromium，不
 | --- | --- |
 | [rustsite.zip](https://github.com/touensan/baiyun-bt-rustsite/releases/latest/download/rustsite.zip) · [校验文件](https://github.com/touensan/baiyun-bt-rustsite/releases/latest/download/rustsite.zip.sha256) | 宝塔软件商店 → 第三方应用 → 导入插件 |
 | [baiyun-browser-linux-x86_64.zip](https://github.com/touensan/baiyun-rust-browser/releases/latest/download/baiyun-browser-linux-x86_64.zip) · [校验文件](https://github.com/touensan/baiyun-rust-browser/releases/latest/download/baiyun-browser-linux-x86_64.zip.sha256) | Rust 站点管理 → 快捷安装 → 选择 ZIP 文件 |
+
+如果中国大陆的服务器从 GitHub 下载缓慢或连接不稳定，可在电脑上通过夸克网盘下载[管理器](https://pan.quark.cn/s/d9a378e2fe28)和[`baiyun-browser-linux-x86_64.zip`](https://pan.quark.cn/s/73014a13de2f)，再按上面的步骤手动上传两个 ZIP，无需解压。
 
 ### 安装 Rust 站点管理器
 
